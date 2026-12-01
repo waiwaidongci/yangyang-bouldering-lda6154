@@ -41,7 +41,7 @@ def main():
     try:
         while not stop.is_set():
             try:
-                processed = process_one()
+                processed = process_one(should_stop=stop.is_set)
                 tick()
                 if not processed:
                     idle()

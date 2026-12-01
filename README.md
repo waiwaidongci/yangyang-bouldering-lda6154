@@ -28,7 +28,7 @@ curl --fail http://127.0.0.1:18298/api/workflow
 2. 值班员通过 `GET /api/bouldering-route-movement-logs` 定位 `foldbridge-route-moves-W48.csv`。自有批次通过 `POST /api/bouldering-route-movement-logs` 以名称和 JSON 行导入。
 3. 通过 `POST /api/runs` 提交 `dataset_id` 及可选 `parameters`。重复请求复用 `Idempotency-Key`。
 4. 运行从 `queued` 进入 `running`，最终保存 `succeeded` 或 `failed`。使用 `GET /api/runs/{id}` 获取结果。该结果的 `handoff.review_ids` 列出待复核项。
-5. 审核员检查 潜在狄利克雷分配 LDA 指标 `holdout_token_log_gain`。门槛为 ≥ 0.06，低质量输出只能拒绝。
+5. 审核员检查 潜在狄利克雷分配 LDA 指标 `holdout_token_log_gain`。每面墙单列门槛 ≥ 0.06，低质量墙只能拒绝。
 6. 审核员向 `PUT /api/runs/{id}/review` 写入 `approve` 或 `reject` 及说明。
 7. 下游从 `GET /api/runs/{id}/release` 取带输入 SHA-256 的发布清单，并从同前缀的 `release.csv` 获取观测级或特征级交付。
 
@@ -42,6 +42,16 @@ curl --fail http://127.0.0.1:18298/api/auth/login \
 
 后续请求需提供 `Authorization: Bearer <access_token>`。读接口使用 `limit`、`offset` 分页。数据名称在同一工程内唯一，重复上传相同内容返回同一批次 ID。
 
+## 分墙复点
+
+每面墙用**其他墙**的动作卡拟合主题，再用**本墙**计数判主题和混合；本墙留出动作算出的 `holdout_token_log_gain` 就是该墙的门槛。主题权重最高值低于 0.68 的线路记为混合。
+
+- 审批通过后，凡达到门槛的墙，其混合线路各开一张复点单：`GET /api/runs/{id}/recount-tickets`。审核门槛仍是整跑放行：整份走查发布 `GET /api/runs/{id}/release` 要求所有墙都过门槛。
+- 晚到的计数更正走 `POST /api/bouldering-route-movement-logs/{name}/corrections`，作为新修订入账并记录改动的线路与墙区。**未领**的复点单立即挂起，等新判定才开放领取；**已领**的按原依据（原修订与 SHA-256）做完并交回点数，只标记为过期以便对账。
+- 新判定（对当前修订的新跑且获批）会取消旧的未完成复点单，只为仍混合且达门槛的墙重开复点单。晚回、针对已被取代修订的计算不再派单。
+- 复点单：`POST /api/recount-tickets/{id}/claim` 领取（返回 `claim_token`），`POST /api/recount-tickets/{id}/return` 交回六种动作计数。`GET /api/recount-tickets/{id}` 回读单据、判定依据（墙增益、门槛、拟合输入哈希、来源修订与审核）和事件流水。
+- 中断后续跑：每面墙的拟合按“其他墙动作卡”的内容哈希缓存在 `movement_fits`，进程重启后未改动的墙直接复用，只对受更正影响的墙重新拟合；本墙计数若改过仍会重判。作业中断时回收租约重新入队，沿用同一 `attempts` 语义。
+
 ## 容量约束交接
 
 审批通过后，`GET /api/runs/{id}/release/movement-coverage-slots?capacity=5` 生成本班次计划。
@@ -49,7 +59,7 @@ curl --fail http://127.0.0.1:18298/api/auth/login \
 
 上游为折桥馆路线观察员对六种动作的计数及下周下线标记。分析员在周三 09:00 录入 `foldbridge-route-moves-W48.csv` 对应的 JSON 观测，周四改线领班读取经审核的主题覆盖表。种子中每条路线来自六个模拟墙区之一，包括混合主题和即将下线的路线。
 
-LDA 把一条路线的动作计数作为袋模型输入。批量变分推断学习主题内动作分布和每条线路的主题权重。固定种子抽取五分之一线路留出，每条留出线路再拆成用于推断主题的动作和用于评价的动作。留出指标是模型与训练动作频数基线在评价动作上的平均自然对数概率增益。动作计数总量少于四，或拟合动作种类少于主题数时，运行失败。最高主题权重低于 0.68 的线路进入人工读卡复核。
+LDA 把一条路线的动作计数作为袋模型输入。批量变分推断学习主题内动作分布和每条线路的主题权重。固定种子抽取五分之一线路留出，每条留出线路再拆成用于推断主题的动作和用于评价的动作。留出指标是模型与训练动作频数基线在评价动作上的平均自然对数概率增益。动作计数总量少于四，或拟合动作种类少于主题数时，运行失败。最高主题权重低于 0.68 的线路进入人工读卡复核。分墙复点见上节：模型用其余墙拟合，本墙计数只用于判主题、算门槛和挑混合线路。
 
 `capacity` 以路线复看档计。系统从即将下线且主题明确的路线里优先选择同墙区缺少后续样线的动作主题，每个墙区和主题组合最多选一条。保留路线的主题出现数用于排程。动作簿用于复看覆盖和为下一轮改线选取参考动作，场馆工作人员承担线路验收和安全判断。
 

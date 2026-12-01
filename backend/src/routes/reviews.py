@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from src.enums import Role, Verdict
 from src.security import current_user, require
 from src.services import exports, reviews
+from src.services import tickets as ticket_service
 
 
 class ReviewInput(BaseModel):
@@ -28,7 +29,8 @@ router = APIRouter(prefix="/runs/{run_id}", tags=["Review and handoff"])
 
 @router.put("/review", response_model=ReviewItem)
 def submit_review(run_id: UUID, data: ReviewInput, user=Depends(require(Role.REVIEWER))):
-    return reviews.decide(run_id, user["id"], data)
+    review, _dispatch = reviews.decide(run_id, user["id"], data)
+    return review
 
 
 @router.get("/release")
@@ -52,3 +54,8 @@ def handoff_plan(
     _user=Depends(current_user),
 ):
     return exports.allocation(run_id, capacity)
+
+
+@router.get("/recount-tickets")
+def recount_tickets(run_id: UUID, _user=Depends(current_user)):
+    return ticket_service.overview(run_id)

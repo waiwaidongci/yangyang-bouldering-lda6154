@@ -63,3 +63,17 @@ def finish(conn, run_id, claim_token, report, failure):
         lease_until=NULL, claim_token=NULL WHERE id=%s AND claim_token=%s AND state='running' RETURNING id""",
         (state, payload, failure, run_id, claim_token),
     ).fetchone()
+
+
+def release(conn, run_id, claim_token):
+    """Give a job back to the queue so the worker resumes it on the next start.
+
+    The stored per-wall fits survive, so resuming only recomputes walls whose
+    other-walls cards changed in the meantime. A queued job is not failed by the
+    attempt limit; only an expired running lease is.
+    """
+    return conn.execute(
+        """UPDATE runs SET state='queued', claim_token=NULL, lease_until=NULL
+        WHERE id=%s AND claim_token=%s AND state='running' RETURNING id""",
+        (run_id, claim_token),
+    ).fetchone()

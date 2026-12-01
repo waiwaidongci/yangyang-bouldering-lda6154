@@ -7,20 +7,18 @@ from src.domain.contract import RESOURCE
 from src.enums import Verdict
 from src.errors import Problem
 from src.models import reviews, runs
+from src.services import reviews as review_service
 
 
 def publication(run_id):
+    run = review_service.release_guard(run_id)
     with pool.connection() as conn:
-        run = runs.retrieve(conn, run_id)
-        if run is None:
-            raise Problem(404, "run_missing", "Run was not found.")
         review = reviews.retrieve(conn, run_id)
-    if review is None or review["verdict"] != Verdict.APPROVE:
-        raise Problem(409, "release_not_approved", "Publication requires reviewer approval.")
     return {
         "release_id": run_id,
         "resource": RESOURCE,
         "dataset_id": run["dataset_id"],
+        "dataset_revision": run["report"]["dataset_revision"],
         "dataset_sha256": run["report"]["dataset_sha256"],
         "handoff": run["report"]["handoff"],
         "artifact": run["report"]["artifact"],
@@ -50,6 +48,7 @@ def allocation(run_id, capacity):
         **plan,
         "capacity": capacity,
         "release_id": released["release_id"],
+        "dataset_revision": released["dataset_revision"],
         "dataset_sha256": released["dataset_sha256"],
         "action": released["handoff"]["action"],
     }

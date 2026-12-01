@@ -8,7 +8,7 @@ from src.domain.contract import RESOURCE
 from src.enums import Role
 from src.errors import Problem
 from src.security import current_user, require
-from src.schemas.datasets import DatasetDetail, DatasetInput, DatasetItem
+from src.schemas.datasets import CorrectionInput, CorrectionResult, DatasetDetail, DatasetInput, DatasetItem
 from src.services import datasets
 
 
@@ -29,6 +29,15 @@ def ingest(data: DatasetInput, user=Depends(require(Role.ANALYST))):
     if not write_allowed(f"ingest:{user['id']}", 12):
         raise Problem(429, "ingest_limited", "Ingestion quota reached.")
     return datasets.ingest(data, user["id"])
+
+
+@router.post("/{name}/corrections", response_model=CorrectionResult, status_code=201)
+def correct(name: str, data: CorrectionInput, user=Depends(require(Role.ANALYST))):
+    if data.name != name:
+        raise Problem(422, "name_mismatch", "The path name and the body name must match.")
+    if not write_allowed(f"correct:{user['id']}", 12):
+        raise Problem(429, "correction_limited", "Correction quota reached.")
+    return datasets.correct(data, user["id"])
 
 
 @router.get("/{dataset_id}", response_model=DatasetDetail)
